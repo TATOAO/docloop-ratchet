@@ -1,0 +1,9 @@
+cff-version: 1.2.0
+message: "If you use this software, please cite it as below. Redistributions must also carry the NOTICE file (Apache-2.0, section 4(d))."
+type: software
+title: "docloop-ratchet"
+abstract: "Iteration loop that improves DocLoop implementations against Microsoft Word, one gated change at a time."
+authors:
+  - alias: TATOAO
+repository-code: "https://github.com/TATOAO/docloop-ratchet"
+license: Apache-2.0
