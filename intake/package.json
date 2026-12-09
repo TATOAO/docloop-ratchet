@@ -1,0 +1,22 @@
+{
+  "name": "docloop-intake",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Intake service for DocLoop corpus submissions (docloop-spec 08 §5), as a Cloudflare Worker",
+  "license": "Apache-2.0",
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev",
+    "test": "node --test --test-concurrency=1 test/*.test.mjs",
+    "deploy": "wrangler deploy"
+  },
+  "dependencies": {
+    "aws4fetch": "1.0.20"
+  },
+  "devDependencies": {
+    "wrangler": "4.172.1"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}
