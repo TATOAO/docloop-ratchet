@@ -1,0 +1,33 @@
+# Tests of the intake service (intake/README.md), and schema validation of the
+# records it writes.
+name: intake
+on:
+  pull_request:
+    paths: ["intake/**", ".github/workflows/intake.yml"]
+  push:
+    branches: [main]
+    paths: ["intake/**", ".github/workflows/intake.yml"]
+permissions:
+  contents: read
+jobs:
+  intake:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: intake
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: TATOAO/docloop-spec
+          path: docloop-spec
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: intake/package-lock.json
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - run: npm ci
+      - run: npm test
+      - name: Validate the records the Worker wrote
+        run: uv run --project ../docloop-spec python ../docloop-spec/tools/validate.py 'intake.schema.json#/$defs/Submission' test-output/records/*.json

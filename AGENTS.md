@@ -6,11 +6,20 @@ Instructions for coding agents working in this repository. People: see [CONTRIBU
 
 The iteration loop: runs implementations against the Word reference on a corpus, scores them with pinned judges, and proposes changes that pass the gate. Its records follow [06](https://github.com/TATOAO/docloop-spec/blob/main/06-loop.md).
 
-There is no code yet. Expected contents: the implementation registry, corpus manifests (`train`, `regression`), the gate policy, and the iterator itself.
+Contents so far: `intake/`, the intake service for corpus submissions ([08 §5](https://github.com/TATOAO/docloop-spec/blob/main/08-corpus-intake.md#5-the-intake-service)), a Cloudflare Worker. Still to come: the implementation registry, corpus manifests (`train`, `regression`), the gate policy, and the iterator itself.
 
 ## Setup and checks
 
-Not defined yet; this file will name them once code exists. Validate any record you produce:
+`intake/` (Node 22 or later; the tests need to reach `challenges.cloudflare.com`):
+
+```sh
+cd intake
+npm ci
+npm test
+uv run --project ../../docloop-spec python ../../docloop-spec/tools/validate.py 'intake.schema.json#/$defs/Submission' test-output/records/*.json
+```
+
+Validate any record you produce:
 
 ```sh
 uv run --project ../docloop-spec python ../docloop-spec/tools/validate.py 'loop.schema.json#/$defs/Corpus' corpus/<id>.json
@@ -22,7 +31,8 @@ Maintainer only, each in its own pull request:
 
 - the registry, and in particular `judges` and `references` (classes J and R);
 - the gate policy and its version (class G);
-- corpus manifests (class C). Curators propose `train` and `regression` cases with `source`, `license` and `redistributable`; `regression` is append-only.
+- corpus manifests (class C). Curators propose `train` and `regression` cases with `source`, `license` and `redistributable`; `regression` is append-only;
+- the intake service's deployment: `intake/wrangler.jsonc`, its secrets, and its terms (`TERMS_VERSION` in `intake/src/pages.js`). Never deploy it, and never read, list or download anything from the Quarantine bucket ([08 §2](https://github.com/TATOAO/docloop-spec/blob/main/08-corpus-intake.md#2-zones)).
 
 The held-out set is never in this repository, in any form: no files, names, hashes or per-case results.
 
