@@ -21,16 +21,19 @@ const OUT = join(ROOT, "test-output");
 const ACCESS_KEY = "test-access-key";
 const TURNSTILE_PASS_SITE = "1x00000000000000000000AA";
 const TURNSTILE_PASS_SECRET = "1x0000000000000000000000000000000AA";
+const TURNSTILE_SPENT_SECRET = "3x0000000000000000000000000000000AA"; // always answers timeout-or-duplicate
 const DUMMY_TOKEN = "XXXX.DUMMY.TOKEN.XXXX";
 const PORT = 8800 + Math.floor(Math.random() * 100);
 const BASE = `http://127.0.0.1:${PORT}`;
+const SPENT_PORT = PORT + 100;
 
 // ------------------------------------------------------------ mock S3 gateway
 
 const objects = new Map(); // key -> Buffer
 const requests = []; // { method, key, ifNoneMatch, signed }
 let failWrites = false;
-let mock, worker, mockPort;
+let mock, mockPort;
+const workers = [];
 
 function startMock() {
   return new Promise((resolve) => {
@@ -62,7 +65,7 @@ function startMock() {
   });
 }
 
-async function startWorker() {
+async function startWorker(port, turnstileSecret) {
   const dir = mkdtempSync(join(tmpdir(), "intake-"));
   const envFile = join(dir, "test.env");
   writeFileSync(
@@ -75,21 +78,22 @@ async function startWorker() {
       `S3_ACCESS_KEY_ID=HFAKTEST`,
       `S3_SECRET_ACCESS_KEY=test-secret`,
       `TURNSTILE_SITE_KEY=${TURNSTILE_PASS_SITE}`,
-      `TURNSTILE_SECRET=${TURNSTILE_PASS_SECRET}`,
+      `TURNSTILE_SECRET=${turnstileSecret}`,
       `ADDRESS_SALT=test-salt`,
     ].join("\n") + "\n",
   );
-  worker = spawn(
+  const worker = spawn(
     "npx",
-    ["wrangler", "dev", "--port", String(PORT), "--ip", "127.0.0.1", "--env-file", envFile, "--show-interactive-dev-session=false", "--log-level", "warn"],
+    ["wrangler", "dev", "--port", String(port), "--inspector-port", String(port + 1000), "--ip", "127.0.0.1", "--env-file", envFile, "--show-interactive-dev-session=false", "--log-level", "warn"],
     { cwd: ROOT, stdio: ["ignore", "pipe", "pipe"], detached: true },
   );
+  workers.push(worker);
   let log = "";
   worker.stdout.on("data", (d) => (log += d));
   worker.stderr.on("data", (d) => (log += d));
   for (let i = 0; i < 120; i++) {
     try {
-      const res = await fetch(`${BASE}/healthz`);
+      const res = await fetch(`http://127.0.0.1:${port}/healthz`);
       if (res.ok) return;
     } catch {}
     await new Promise((r) => setTimeout(r, 500));
@@ -101,14 +105,15 @@ before(async () => {
   rmSync(OUT, { recursive: true, force: true });
   mkdirSync(join(OUT, "records"), { recursive: true });
   await startMock();
-  await startWorker();
+  await startWorker(PORT, TURNSTILE_PASS_SECRET);
+  await startWorker(SPENT_PORT, TURNSTILE_SPENT_SECRET);
 });
 
 after(() => {
   for (const [key, body] of objects) {
     if (key.startsWith("records/")) writeFileSync(join(OUT, "records", key.slice(8)), body);
   }
-  if (worker) {
+  for (const worker of workers) {
     try {
       process.kill(-worker.pid, "SIGTERM");
     } catch {}
@@ -144,10 +149,10 @@ function form(fields = {}, file = docx()) {
   return f;
 }
 
-async function post(path, body, { key = ACCESS_KEY, client = newClient(), header = true } = {}) {
+async function post(path, body, { key = ACCESS_KEY, client = newClient(), header = true, base = BASE } = {}) {
   const headers = { "CF-Connecting-IP": client };
   if (key && header) headers["X-Intake-Key"] = key;
-  const url = key && !header ? `${BASE}${path}?key=${encodeURIComponent(key)}` : `${BASE}${path}`;
+  const url = key && !header ? `${base}${path}?key=${encodeURIComponent(key)}` : `${base}${path}`;
   const res = await fetch(url, { method: "POST", body, headers });
   const type = res.headers.get("content-type") || "";
   return { res, body: type.includes("json") ? await res.json() : await res.text() };
@@ -268,6 +273,15 @@ for (const [name, fields, file, status, code] of [
     assert.equal(requests.length, before, "nothing written");
   });
 }
+
+test("a spent or expired verification token is refused with Turnstile's reason", async () => {
+  const before = requests.length;
+  const { res, body } = await post("/api/submissions", form(), { base: `http://127.0.0.1:${SPENT_PORT}` });
+  assert.equal(res.status, 403, JSON.stringify(body));
+  assert.equal(body.error.code, "verification_failed");
+  assert.match(body.error.message, /timeout-or-duplicate/);
+  assert.equal(requests.length, before, "nothing written");
+});
 
 test("a description of exactly 2,000 characters is accepted", async () => {
   const { res, body } = await post("/api/submissions", form({ description: "字".repeat(2000) }));

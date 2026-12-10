@@ -129,7 +129,21 @@ async function verifyHuman(form, env) {
     throw new HttpError(503, "verification_unavailable", "Human verification is unavailable. Please try again later.");
   }
   if (!outcome || outcome.success !== true) {
-    throw new HttpError(403, "verification_failed", "Human verification failed. Please try again.");
+    // Siteverify error codes are fixed words such as "timeout-or-duplicate"; they
+    // carry nothing about the client and tell the submitter what to do.
+    const codes = (Array.isArray(outcome?.["error-codes"]) ? outcome["error-codes"] : [])
+      .filter((c) => typeof c === "string" && /^[a-z0-9-]{1,40}$/.test(c))
+      .slice(0, 5);
+    console.log(JSON.stringify({ event: "turnstile_failed", codes }));
+    if (codes.includes("timeout-or-duplicate")) {
+      throw new HttpError(
+        403,
+        "verification_failed",
+        "Human verification expired or was already used (timeout-or-duplicate). Go back, wait for the check to renew or reload the page, and send the form again.",
+      );
+    }
+    const detail = codes.length ? ` (${codes.join(", ")})` : "";
+    throw new HttpError(403, "verification_failed", `Human verification failed${detail}. Please try again.`);
   }
 }
 
