@@ -7,6 +7,7 @@ from zipfile import ZipFile, ZipInfo
 
 from .protocol import digest, write, validate
 
+W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
 TYPES = """<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
 <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
 <Default Extension="xml" ContentType="application/xml"/>
@@ -28,7 +29,28 @@ def paragraph(text, *, title=False):
             f'<w:sz w:val="{36 if title else 24}"/></w:rPr>{content}</w:r></w:p>')
 
 
-def sample(out):
+def store_document(files, body, page=PAGE):
+    xml = f'<w:document xmlns:w="{W}"><w:body>{body}{page}</w:body></w:document>'
+    data = BytesIO()
+    with ZipFile(data, "w") as doc:
+        for part, value in [("[Content_Types].xml", TYPES), ("_rels/.rels", RELS), ("word/document.xml", xml)]:
+            info = ZipInfo(part)  # fixed timestamp and storage method
+            info.create_system = 0
+            doc.writestr(info, value)
+    sha = digest(data.getvalue())
+    (files / f"{sha}.docx").write_bytes(data.getvalue())
+    features = sorted({"w:" + el.tag.split("}")[1] for el in ElementTree.fromstring(xml).iter()})
+    return sha, features
+
+
+def train_case(files, name, body, generator="ratchet/sample.py", page=PAGE):
+    sha, features = store_document(files, body, page)
+    return dict(id=name, sha256=sha, split="train", origin="synthesized", language=["en"],
+                source={"generator": generator}, license="Apache-2.0",
+                redistributable=True, features=features, views=[{"revisions": "final"}])
+
+
+def smoke_cases(files):
     documents = {
         "paragraphs": paragraph("Field notes", title=True) + paragraph("The tide turned at noon.")
                       + paragraph("Two boats returned before sunset."),
@@ -37,24 +59,15 @@ def sample(out):
                           "Passengers wait beside the red sign at the end of the pier."),
         "page-break": paragraph("Outbound journey\fReturn journey"),
     }
-    files = out / "corpus"
     files.mkdir(parents=True)
-    cases = []
-    for name, body in documents.items():
-        xml = ('<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'
-               f'<w:body>{body}{PAGE}</w:body></w:document>')
-        data = BytesIO()
-        with ZipFile(data, "w") as doc:
-            for part, value in [("[Content_Types].xml", TYPES), ("_rels/.rels", RELS), ("word/document.xml", xml)]:
-                info = ZipInfo(part)  # fixed timestamp and storage method
-                info.create_system = 0
-                doc.writestr(info, value)
-        sha = digest(data.getvalue())
-        (files / f"{sha}.docx").write_bytes(data.getvalue())
-        features = sorted({"w:" + el.tag.split("}")[1] for el in ElementTree.fromstring(xml).iter()})
-        cases.append(dict(id=name, sha256=sha, split="train", origin="synthesized", language=["en"],
-                          source={"generator": "ratchet/sample.py"}, license="Apache-2.0",
-                          redistributable=True, features=features, views=[{"revisions": "final"}]))
-    corpus = dict(schema="docloop.corpus/1", id="render-smoke-v1", cases=cases)
+    return [train_case(files, name, body) for name, body in documents.items()]
+
+
+def write_suite(out, name, cases):
+    corpus = dict(schema="docloop.corpus/1", id=name, cases=cases)
     validate("loop", "Corpus", corpus)
     write(out / "corpus.json", corpus)
+
+
+def sample(out):
+    write_suite(out, "render-smoke-v1", smoke_cases(out / "corpus"))
