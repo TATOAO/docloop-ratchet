@@ -15,7 +15,7 @@ Every implementation talks to the others only through the interfaces defined in 
 
 ## Status
 
-Pre-alpha. Nothing is implemented yet.
+Pre-alpha. The [advisory render loop](ratchet/README.md) captures Word references, compares candidate PDFs and measures changes against a saved baseline. See [intake](intake/README.md) for the separate submission service.
 
 ## License
 
