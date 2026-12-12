@@ -103,7 +103,8 @@ def summarize(record, previous):
         summary["changes"] = changes
 
 
-def evaluate(args):
+def evaluate(args, *, previous=None):
+    """Measure the current checkout. The CLI verifies saved inputs in iteration.run()."""
     corpus, jobs = load_jobs(args.corpus)
     refs = load_references(args.references, corpus, jobs)
     subject = Implementation(args.subject, "renderer", "candidate")
@@ -118,9 +119,9 @@ def evaluate(args):
     record = dict(schema="docloop.run/1", id=run_id, kind="render", corpus=corpus, reference=refs[0].identity,
                   subject=subject.identity, judges=[comparator.identity], fontset=fonts["id"],
                   cases=rows, summary=summary)
-    previous = None
     if args.baseline:
-        previous = read(args.baseline)
+        if previous is None:
+            previous = read(args.baseline)
         check_baseline(previous, record)
     print(f"{run_id}  matching fontsets = {summary['fontsets_match']}")
     for row, job, ref in zip(rows, jobs, refs, strict=True):
