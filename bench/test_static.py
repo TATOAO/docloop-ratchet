@@ -30,5 +30,18 @@ class StaticTest(unittest.TestCase):
         self.assertNotRegex(js, re.compile(r"innerHTML\s*=\s*[^;]*\.title\b(?![^;]*esc\()"))
 
 
+    def test_stale_comparison_and_labels_are_shown_with_the_numbers(self):
+        js = (STATIC / "app.js").read_text()
+        self.assertIn("Comparison is out of date", js)
+        self.assertIn("compare.current", js)
+        # dirty and fontset labels go next to the metrics and into the candidate caption, not only provenance
+        self.assertGreaterEqual(js.count("badges("), 3)
+
+
+    def test_page_can_ask_for_a_fresh_render(self):
+        self.assertIn('id="force"', (STATIC / "index.html").read_text())
+        self.assertIn('force: $("force").checked', (STATIC / "app.js").read_text())
+
+
 if __name__ == "__main__":
     unittest.main()

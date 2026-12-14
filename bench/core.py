@@ -62,9 +62,21 @@ class Bench:
         return read_json(self.store.doc_path(doc_id) / read_json(path)["path"]) if path.is_file() else None
 
     def latest_compare(self, doc_id, vid, left, right, caller):
+        """The newest comparison, with current=False when either side has been rendered again since."""
         self.store.document(doc_id, caller)
         path = self.store.doc_path(doc_id) / "compares" / "latest" / f"{vid}-{left}-{right}.json"
-        return read_json(self.store.doc_path(doc_id) / read_json(path)["path"]) if path.is_file() else None
+        if not path.is_file():
+            return None
+        record = read_json(self.store.doc_path(doc_id) / read_json(path)["path"])
+        sides = [self.latest_render(doc_id, vid, r, caller) for r in (left, right)]
+        def matches(side, name):  # records written before PDF hashes were stored fall back to render keys
+            if side is None:
+                return False
+            if f"{name}_pdf" in record:
+                return side["pdf_sha256"] == record[f"{name}_pdf"]
+            return side["key"] == record.get(f"{name}_render")
+        record["current"] = all(matches(side, name) for side, name in zip(sides, ("left", "right")))
+        return record
 
     def job(self, job_id, caller):
         with self.lock:
@@ -83,12 +95,14 @@ class Bench:
 
     # Jobs
 
-    def submit(self, doc_id, vid, steps, caller):
+    def submit(self, doc_id, vid, steps, caller, force=False):
+        """Queue steps for a version; force renders again even when a cached render exists."""
         self.store.document(doc_id, caller)
         self.store.version_path(doc_id, vid)
         if not steps or any(step not in STEPS for step in steps):
             raise ValueError(f"steps must be a nonempty list from {STEPS}")
         job = {"id": uuid.uuid4().hex[:12], "doc": doc_id, "version": vid, "caller": caller, "status": "queued",
+               "force": bool(force),
                "created": now(), "finished": None, "error": None,
                "steps": [{"name": s, "status": "queued", "error": None, "seconds": None} for s in steps]}
         with self.lock:
@@ -155,7 +169,7 @@ class Bench:
             root = self._render_root(doc_id, vid, renderer)
             target = root / key16(plan["key"])
             with self._cache_lock(str(target)):
-                if (target / "render.json").is_file():
+                if (target / "render.json").is_file() and not job.get("force"):
                     self._point_latest(root, target)
                     return True
                 record = self._render_now(job, renderer, plan, docx, sha, target)
@@ -264,6 +278,7 @@ class Bench:
                     rel = target.relative_to(doc_dir).as_posix()
                     record = {"key": key, "left": left, "right": right, "version": vid,
                               "left_render": sides[0]["key"], "right_render": sides[1]["key"],
+                              "left_pdf": sides[0]["pdf_sha256"], "right_pdf": sides[1]["pdf_sha256"],
                               "metrics": report.get("metrics", {}), "diffs": report.get("diffs", []),
                               "first_divergence": report.get("first_divergence"),
                               "report": f"{rel}/out/{response['result']['report']['path']}",

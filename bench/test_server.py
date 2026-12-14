@@ -88,6 +88,21 @@ class ServerTest(unittest.TestCase):
         jobs = self.client.get(f"/api/documents/{doc}/jobs?key={KEY}").json()["jobs"]
         self.assertEqual(jobs[0]["id"], job_id)
 
+    def poll(self, job_id):
+        for _ in range(200):
+            job = self.client.get(f"/api/jobs/{job_id}?key={KEY}").json()
+            if job["status"] in ("done", "error"):
+                return job
+            time.sleep(0.05)
+        self.fail("job did not finish")
+
+    def test_force_renders_again(self):
+        doc = self.upload().json()["id"]
+        url = f"/api/documents/{doc}/versions/v1/jobs?key={KEY}"
+        self.poll(self.client.post(url, json={"steps": ["render:word"]}).json()["job"])
+        again = self.poll(self.client.post(url, json={"steps": ["render:word"], "force": True}).json()["job"])
+        self.assertEqual(again["steps"][0]["status"], "done")
+
     def test_bad_steps_are_400(self):
         doc = self.upload().json()["id"]
         response = self.client.post(f"/api/documents/{doc}/versions/v1/jobs?key={KEY}", json={"steps": ["x"]})

@@ -54,9 +54,24 @@ class RemoteTest(unittest.TestCase):
         self.assertIn("Connection refused", caught.exception.details["stderr"])
 
     def test_word_status_rejects_stale_worker(self):
-        self.ssh.on("word-win.exe status", json.dumps({"state": "idle", "fresh": False}).encode())
-        with self.assertRaises(RunError):
+        # The real shim exits 1 and prints the state on stdout when the worker is not fresh.
+        self.ssh.on("word-win.exe status", json.dumps({"state": "idle", "fresh": False}).encode(), exit=1)
+        with self.assertRaises(RunError) as caught:
             self.remote.word_status()
+        self.assertIn("not ready", str(caught.exception))
+        self.assertIn("fresh False", str(caught.exception))
+
+    def test_word_status_reports_stopped_worker(self):
+        self.ssh.on("word-win.exe status", b'{"running": false}', exit=1)
+        with self.assertRaises(RunError) as caught:
+            self.remote.word_status()
+        self.assertIn("not running", str(caught.exception))
+
+    def test_word_status_reports_lost_connection(self):
+        self.ssh.on("word-win.exe status", exit=255, stderr="ssh: connect to host: Connection timed out")
+        with self.assertRaises(RunError) as caught:
+            self.remote.word_status()
+        self.assertIn("Connection timed out", caught.exception.describe())
 
     def test_word_status_accepts_fresh_worker(self):
         status = {"state": "idle", "fresh": True, "word_build": "16.0.1", "fontset": "sha256:" + "a" * 64}
@@ -111,6 +126,35 @@ class RemoteTest(unittest.TestCase):
         with tarfile.open(fileobj=io.BytesIO(overlay)) as inner:
             self.assertEqual(sorted(inner.getnames()), ["fake-impl/extra.py", "fake-impl/fake.py"])
         self.assertTrue(any(" clone " in c and "uv sync --locked --offline" in c for c in self.commands()))
+
+
+    def test_ensure_impl_removes_deleted_files(self):
+        impl = fake_renderer(self.root / "repo")
+        (impl / "gone.py").write_text("x = 1\n")
+        import subprocess
+        git = ["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", "-C", str(impl)]
+        subprocess.run([*git, "add", "gone.py"], check=True)
+        subprocess.run([*git, "commit", "-q", "-m", "add"], check=True)
+        (impl / "gone.py").unlink()
+        self.ssh.on(".bench-ready", b"missing\r\n")
+        self.remote.ensure_impl(impl, tree_state(impl))
+        setup = next(c for c in self.commands() if " clone " in c)
+        self.assertIn('del /f /q "', setup)
+        self.assertIn(r"fake-impl\gone.py", setup)
+
+
+    def test_ensure_impl_keeps_only_the_newest_trees(self):
+        impl = fake_renderer(self.root / "repo")
+        self.ssh.on(".bench-ready", b"missing\r\n")
+        listing = "\r\n".join(f"repo-{i:012d}" for i in range(7)) + "\r\nother-000000000000\r\n"
+        self.ssh.on("dir /b /ad /o-d", listing.encode())
+        self.remote.ensure_impl(impl, tree_state(impl))
+        removed = [c for c in self.commands() if c.startswith("if exist") and "rmdir" in c and r"\impl\repo-" in c]
+        # five kept in all: the tree just shipped plus the four newest before it
+        for i in (4, 5, 6):
+            self.assertTrue(any(f"repo-{i:012d}" in c for c in removed), i)
+        self.assertFalse(any("repo-000000000003" in c for c in removed))
+        self.assertFalse(any("other-" in c for c in self.commands() if "rmdir" in c))
 
 
 if __name__ == "__main__":

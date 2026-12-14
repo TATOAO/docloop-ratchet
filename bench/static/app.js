@@ -96,7 +96,7 @@ async function upload(fileObj) {
 async function run(candidate) {
   state.candidate = candidate;
   const { job } = await api(`${versionUrl()}/jobs`, {
-    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ steps: PIPELINES[candidate] }),
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ steps: PIPELINES[candidate], force: $("force").checked }),
   });
   watchJob(job);
 }
@@ -157,15 +157,25 @@ function renderSteps() {
 }
 
 function renderMetrics() {
-  const m = state.compare?.metrics;
+  const compare = state.compare;
+  const m = compare?.metrics;
   if (!m) { $("metrics").innerHTML = ""; return; }
+  if (!compare.current) {
+    $("metrics").innerHTML = `<div class="stale">Comparison is out of date: a page was rendered again after it. Run the comparison again to see current numbers.</div>`;
+    return;
+  }
+  const cand = state.renders[state.candidate];
+  const loupe = compare.tree?.dirty ? { dirty: true } : null;
+  const labels = [badges(cand) && `<span>${esc(cand.label)}:${badges(cand)}</span>`,
+    badges(loupe) && `<span>Comparator:${badges(loupe)}</span>`].filter(Boolean).join(" ");
   const ratio = m.pixel_diff_ratio?.value;
   const pages = m.page_count_delta?.value;
   const regions = m.visual_region_count?.value;
   $("metrics").innerHTML = `
     <div><dt>Pixels that differ</dt><dd class="${ratio === 0 ? "zero" : ""}">${ratio == null ? "—" : (ratio * 100).toFixed(3)}<small> %</small></dd></div>
     <div><dt>Page count, Press minus Word</dt><dd class="${pages === 0 ? "zero" : ""}">${pages ?? "—"}</dd></div>
-    <div><dt>Regions that differ</dt><dd class="${regions === 0 ? "zero" : ""}">${regions ?? "—"}</dd></div>`;
+    <div><dt>Regions that differ</dt><dd class="${regions === 0 ? "zero" : ""}">${regions ?? "—"}</dd></div>
+    ${labels ? `<div class="labels">${labels}</div>` : ""}`;
 }
 
 function renderControls() {
@@ -174,8 +184,15 @@ function renderControls() {
   $("boxes").checked = state.boxes;
 }
 
+function badges(render) {
+  if (!render) return "";
+  return (render.dirty ? ' <span class="badge dirty">uncommitted changes</span>' : "") +
+    (render.note ? ` <span class="badge note">${esc(render.note)}</span>` : "");
+}
+
 function boxesFor(pageIndex, side) {
-  const diffs = state.compare?.diffs || [];
+  if (!state.compare?.current) return "";
+  const diffs = state.compare.diffs || [];
   return diffs.filter((d) => d[side] && d[side].page === pageIndex && d[side].bbox).map((d) => {
     const [x0, y0, x1, y1] = d[side].bbox;
     const cls = ["box", d.root_cause ? "root" : "", state.selected === d.id ? "selected" : ""].join(" ");
@@ -206,7 +223,7 @@ function renderPages() {
     if (state.mode === "side") {
       return `<div class="pair">
         <figure class="sheet ref"><figcaption><b>Word</b> page ${p.index + 1}</figcaption>${paper(p.left, "left")}</figure>
-        <figure class="sheet cand"><figcaption><b>${esc(candLabel)}</b> page ${p.index + 1}</figcaption>${paper(p.right, "right")}</figure>
+        <figure class="sheet cand"><figcaption><b>${esc(candLabel)}</b> page ${p.index + 1}${badges(cand)}</figcaption>${paper(p.right, "right")}</figure>
       </div>`;
     }
     if (!p.left || !p.right) {
@@ -214,7 +231,7 @@ function renderPages() {
     }
     const top = `<img class="top" src="${file(p.right.png)}" alt="" style="${state.mode === "onion" ? "opacity:var(--onion,.5)" : ""}">`;
     const caption = state.mode === "blink"
-      ? `<figcaption>Page ${p.index + 1}: <b style="color:var(--ref)">Word</b> and <b style="color:var(--cand)">${esc(candLabel)}</b> alternate; anything that jumps differs</figcaption>`
+      ? `<figcaption>Page ${p.index + 1}: <b style="color:var(--ref)">Word</b> and <b style="color:var(--cand)">${esc(candLabel)}</b>${badges(cand)} alternate; anything that jumps differs</figcaption>`
       : `<figcaption class="onion">Word <input type="range" min="0" max="100" value="50" data-onion aria-label="Mix Word and Press"> ${esc(candLabel)}</figcaption>`;
     return `<div class="pair single"><figure class="sheet">${caption}${paper(p.left, "left", top).replace('class="paper', `class="paper ${state.mode === "blink" ? "blinking" : ""}`)}</figure></div>`;
   }).join("");
@@ -246,7 +263,7 @@ function renderProvenance() {
   const items = [state.renders.word, state.renders[state.candidate]].filter(Boolean).map((r) => {
     const p = r.provenance || {};
     const build = p.host?.reference_build;
-    return `<div class="prov"><h3>${esc(r.label)} ${r.dirty ? '<span class="badge dirty">uncommitted changes</span>' : ""} ${r.note ? `<span class="badge note">${esc(r.note)}</span>` : ""}</h3>
+    return `<div class="prov"><h3>${esc(r.label)}${badges(r)}</h3>
       <dl class="kv">
         <dt>Implementation</dt><dd>${esc(p.impl)} ${esc(p.version)}</dd>
         <dt>Commit</dt><dd>${esc(commit(r.tree?.tree, p.commit))}</dd>

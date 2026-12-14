@@ -131,6 +131,8 @@ button.quiet { border-color: transparent; background: transparent; font-size: 18
 .metrics dt { color: var(--muted); font-size: 12.5px; }
 .metrics dd { margin: 0; font-size: 26px; font-weight: 600; letter-spacing: -0.02em; line-height: 1.15; }
 .metrics dd.zero { color: var(--cand); }
+.metrics .labels { align-self: end; display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 12.5px; color: var(--muted); }
+.stale { color: var(--warn); font-weight: 600; }
 .metrics dd small { font-size: 13px; font-weight: 400; color: var(--muted); }
 
 .controls { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; }

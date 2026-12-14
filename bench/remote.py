@@ -15,6 +15,7 @@ from ratchet.protocol import digest
 from .runner import TAIL, RunError, check_response, git, manifest
 
 FONTS_SCRIPT = Path(__file__).with_name("remote_fonts.py")
+KEEP_TREES = 5  # shipped implementation trees kept per repository on the host
 
 
 def tar_bytes(files, gzip=True):
@@ -80,11 +81,18 @@ class Remote:
     # Word
 
     def word_status(self):
-        out = self.cmd(f"{self.word_win} status", timeout=60)
+        # word-win exits 1 when the worker is stopped or stale, still printing its state on stdout.
+        rc, out, err = self.run(f"{self.word_win} status", timeout=60)
+        if rc == 255:
+            raise RunError(f"Cannot reach {self.target}", exit=rc, stderr=err[-TAIL:])
         try:
             status = json.loads(out)
         except json.JSONDecodeError:
-            raise RunError("word-win status did not return JSON", stderr=out.decode(errors="replace")[-TAIL:])
+            raise RunError(f"word-win status did not return JSON (exit {rc})", exit=rc,
+                           stderr=(err or out.decode(errors="replace"))[-TAIL:]) from None
+        if status.get("running") is False:
+            raise RunError(f"The Word worker on {self.target} is not running. Its scheduled task starts it when "
+                           "the operator logs on to the desktop.", status=status)
         if status.get("state") not in ("idle", "busy") or not status.get("fresh"):
             raise RunError(f"The Word worker is not ready (state {status.get('state')!r}, "
                            f"fresh {status.get('fresh')!r})", status=status)
@@ -114,13 +122,15 @@ class Remote:
             return win_impl
         bundle = subprocess.run(["git", "bundle", "create", "-", "HEAD"], cwd=top, check=True,
                                 capture_output=True, timeout=300).stdout
-        overlay = {}
+        overlay, deleted = {}, []
         if tree.dirty:
-            changed = git(top, "diff", "HEAD", "--name-only", "-z", "--", sub).split("\0")
+            changed = git(top, "diff", "HEAD", "--name-only", "--no-renames", "-z", "--", sub).split("\0")
             untracked = git(top, "ls-files", "-z", "-o", "--exclude-standard", "--", sub).split("\0")
             for name in filter(None, changed + untracked):
                 if (top / name).is_file():
                     overlay[name] = (top / name).read_bytes()
+                else:
+                    deleted.append(name)
         stage = self.base + r"\stage" + "\\" + target.rsplit("\\", 1)[1]
         self.remove(target)
         self.remove(stage)
@@ -129,6 +139,7 @@ class Remote:
             self.cmd(" && ".join([
                 f"git -c advice.detachedHead=false clone --quiet {stage}\\repo.bundle {target}",
                 f"tar -xf {stage}\\overlay.tar -C {target}",
+                *(f'del /f /q "{target}\\{name.replace("/", chr(92))}"' for name in deleted),
                 f"cd /d {win_impl}",
                 "set \"UV_OFFLINE=1\"",
                 f"uv sync --locked --offline --quiet --project {win_impl}",
@@ -139,7 +150,18 @@ class Remote:
             raise
         finally:
             self.remove(stage)
+        self.prune(top.name, keep=target.rsplit("\\", 1)[1])
         return win_impl
+
+    def prune(self, repo, keep, newest=KEEP_TREES):
+        """Remove all but the newest shipped trees of one repository from the host."""
+        rc, out, _ = self.run(f"dir /b /ad /o-d {self.base}\\impl", timeout=60)
+        if rc != 0:
+            return
+        names = [n.strip() for n in out.decode(errors="replace").splitlines()]
+        mine = [n for n in names if n.startswith(repo + "-") and len(n) == len(repo) + 13]
+        for name in [n for n in mine if n != keep][newest - 1:]:
+            self.remove(self.base + r"\impl" + "\\" + name)
 
     def run_impl(self, win_impl, entry, docx, req, job, out):
         return self._job(job, docx, req, out, win_impl, " ".join(entry))

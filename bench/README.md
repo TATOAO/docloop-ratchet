@@ -46,8 +46,8 @@ The command prints the link. Every request needs its key, either as `?key=` once
 
 - **Word** goes through the installed `word-win.exe` only. Bench never touches the worker's scheduled task or Word itself.
 - **Fonts.** On first use, Bench copies the host's installed fonts into `<win-root>\var\bench\fonts\…`. It does this only after checking that they match the fontset Word reports, and the fonts stay on the host. The local preview uses other fonts and is labelled "fontset differs". Its numbers do not compare with Word's.
-- **Press** runs from its working tree, uncommitted changes included. Bench ships the repository as a git bundle plus the changed and untracked files. It sets each shipped tree up once under `<win-root>\var\bench\impl\…`, and the page marks the render "uncommitted changes".
-- **Cache.** Renders are cached by the document hash, the implementation tree and the fontset, and for Word by its build as well. Running a step again reuses the stored result.
+- **Press** runs from its working tree, uncommitted changes included. Bench ships the repository as a git bundle plus the changed and untracked files. It sets each shipped tree up once under `<win-root>\var\bench\impl\…`, and the page marks the render "uncommitted changes" next to the numbers and on every Press page. Only the five newest trees per repository are kept on the host.
+- **Cache.** Renders are cached by the document hash, the implementation tree and the fontset, and for Word by its build as well. Running a step again reuses the stored result. Tick **Ignore cache** to render again, for example after the Word worker was redeployed: the Word key does not include the `word-win` commit. A comparison computed from older renders is shown as out of date, without boxes or numbers.
 
 ## Workspace
 

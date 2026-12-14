@@ -100,6 +100,12 @@ class CoreTest(unittest.TestCase):
         self.assertEqual(record["page_count"], 1)
         self.assertEqual(record["pages"][0]["width_pt"], 612)
 
+    def test_force_renders_again_despite_cache(self):
+        self.wait(self.bench.submit(self.doc, "v1", ["render:word"], "operator"))
+        again = self.wait(self.bench.submit(self.doc, "v1", ["render:word"], "operator", force=True))
+        self.assertEqual(again["steps"][0]["status"], "done")
+        self.assertEqual(len(self.remote.calls), 2)
+
     def test_partial_render_keeps_warnings(self):
         self.remote.options = {"x-fake.mode": "partial"}
         job = self.wait(self.bench.submit(self.doc, "v1", ["render:press"], "operator"))
@@ -143,6 +149,18 @@ class CoreTest(unittest.TestCase):
         self.assertEqual(compare["metrics"]["page_count_delta"]["value"], 0)
         self.assertEqual(len(compare["pairs"]), 2)
         self.assertEqual(compare["diffs"], [])
+
+
+    @unittest.skipUnless((LOUPE / "docloop.impl.json").is_file(), "needs a docloop-loupe checkout")
+    def test_compare_is_marked_stale_after_a_new_render(self):
+        steps = ["render:word", "render:press", "compare:word:press"]
+        self.assertEqual(self.wait(self.bench.submit(self.doc, "v1", steps, "operator"), timeout=180)["status"], "done")
+        self.assertTrue(self.bench.latest_compare(self.doc, "v1", "word", "press", "operator")["current"])
+        impl = self.bench.impls["press"]
+        (impl / "fake.py").write_text((impl / "fake.py").read_text().replace("pages = options.get(\"x-fake.pages\", 1)",
+                                                                           "pages = options.get(\"x-fake.pages\", 2)"))
+        self.assertEqual(self.wait(self.bench.submit(self.doc, "v1", ["render:press"], "operator"))["status"], "done")
+        self.assertFalse(self.bench.latest_compare(self.doc, "v1", "word", "press", "operator")["current"])
 
 
 if __name__ == "__main__":

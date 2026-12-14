@@ -87,7 +87,8 @@ def create_app(bench, key, static_dir=STATIC):
             body = await request.json()
             if not isinstance(body, dict) or not isinstance(body.get("steps"), list):
                 raise ValueError("Send {\"steps\": [...]}")
-            return JSONResponse({"job": bench.submit(p["doc"], p["vid"], body["steps"], CALLER)})
+            return JSONResponse({"job": bench.submit(p["doc"], p["vid"], body["steps"], CALLER,
+                                                     force=body.get("force") is True)})
         return JSONResponse({"jobs": bench.jobs(p["doc"], CALLER)})
 
     @guarded
