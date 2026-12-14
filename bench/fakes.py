@@ -79,3 +79,53 @@ def fake_renderer(root):
     subprocess.run([*git, "-C", str(repo), "add", "."], check=True)
     subprocess.run([*git, "-C", str(repo), "commit", "-q", "-m", "fake"], check=True)
     return impl
+
+
+FAKE_SSH = dedent('''
+    import base64, json, sys
+    from pathlib import Path
+
+    state = Path(sys.argv[1])
+    command = sys.argv[-1]
+    data = sys.stdin.buffer.read()
+    rules = json.loads((state / "rules.json").read_text())
+    with (state / "calls.jsonl").open("a") as log:
+        log.write(json.dumps({"command": command, "stdin": base64.b64encode(data).decode()}) + "\\n")
+    for rule in rules:
+        if rule["match"] in command:
+            sys.stdout.buffer.write(base64.b64decode(rule.get("stdout", "")))
+            sys.stderr.write(rule.get("stderr", ""))
+            raise SystemExit(rule.get("exit", 0))
+''')
+
+
+class FakeSSH:
+    """An ssh stand-in that records each remote command and answers from rules (first match wins)."""
+
+    def __init__(self, root):
+        self.root = Path(root)
+        self.root.mkdir(parents=True, exist_ok=True)
+        (self.root / "fake_ssh.py").write_text(FAKE_SSH)
+        self.rules = []
+        self.save()
+
+    def on(self, match, stdout=b"", exit=0, stderr=""):
+        import base64
+        self.rules.append({"match": match, "stdout": base64.b64encode(stdout).decode(), "exit": exit,
+                           "stderr": stderr})
+        self.save()
+
+    def save(self):
+        (self.root / "rules.json").write_text(json.dumps(self.rules))
+
+    @property
+    def argv(self):
+        return [sys.executable, str(self.root / "fake_ssh.py"), str(self.root)]
+
+    def calls(self):
+        import base64
+        path = self.root / "calls.jsonl"
+        if not path.exists():
+            return []
+        return [{"command": c["command"], "stdin": base64.b64decode(c["stdin"])}
+                for c in map(json.loads, path.read_text().splitlines())]
