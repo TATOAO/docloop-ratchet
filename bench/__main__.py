@@ -58,18 +58,40 @@ def smoke_remote(args):
               f"{time.monotonic() - t:.1f} s, warnings {[w['code'] for w in press['warnings']]}")
 
 
+def serve(args):
+    import json
+    import os
+
+    import uvicorn
+
+    from .server import load_key
+
+    workspace = args.workspace.resolve()
+    config = {"workspace": str(workspace), "ssh_target": args.ssh_target, "win_root": args.win_root,
+              "press": str(args.press.resolve()), "loupe": str(args.loupe.resolve()),
+              "preview_fonts": str(args.preview_fonts.resolve())}
+    os.environ["BENCH_CONFIG"] = json.dumps(config)
+    print(f"Bench: http://{args.url_host or args.host}:{args.port}/?key={load_key(workspace)}", flush=True)
+    uvicorn.run("bench.server:factory", factory=True, host=args.host, port=args.port, reload=args.reload,
+                reload_dirs=[str(HERE)] if args.reload else None, log_level="warning")
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(prog="bench", description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
-    serve = sub.add_parser("serve", help="serve the Bench page")
-    common(serve)
+    serve_cmd = sub.add_parser("serve", help="serve the Bench page")
+    common(serve_cmd)
+    serve_cmd.add_argument("--host", required=True, help="address to bind, e.g. a Tailscale address")
+    serve_cmd.add_argument("--url-host", help="host name to print in the link (default: --host)")
+    serve_cmd.add_argument("--port", type=int, default=58710)
+    serve_cmd.add_argument("--reload", action="store_true", help="restart when Bench's code changes")
     smoke = sub.add_parser("smoke-remote", help="render one generated document with Word and Press on the host")
     common(smoke)
     args = parser.parse_args(argv)
     if args.command == "smoke-remote":
         smoke_remote(args)
     else:
-        raise SystemExit(f"{args.command} is not implemented yet")
+        serve(args)
 
 
 if __name__ == "__main__":
