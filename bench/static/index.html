@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bench</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header class="bar">
+  <h1 class="brand">Bench</h1>
+  <div class="doc-title" id="doc-title">No document</div>
+  <div class="actions">
+    <button id="run-word" class="primary" disabled title="Render with Word and Press on the reference host, then compare">Compare with Word</button>
+    <button id="run-local" disabled title="Render Press here with local fonts, then compare with Word">Local preview</button>
+    <label class="toggle" title="Render again even if this version was rendered before, for example after the Word worker was redeployed"><input type="checkbox" id="force"> Ignore cache</label>
+    <button id="theme" class="quiet" aria-label="Switch light or dark theme">◐</button>
+  </div>
+</header>
+
+<div class="layout">
+  <aside class="side left" aria-label="Documents">
+    <label class="drop" id="drop">
+      <input type="file" id="file" accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document" hidden>
+      <strong>Upload a .docx</strong>
+      <span>Drop it here or choose a file</span>
+    </label>
+    <p class="upload-error" id="upload-error" role="alert" hidden></p>
+    <h2>Documents</h2>
+    <ul class="docs" id="docs"></ul>
+    <h2>Versions</h2>
+    <ul class="versions" id="versions"></ul>
+  </aside>
+
+  <main class="stage" id="stage">
+    <section class="summary" id="summary" hidden>
+      <div class="steps" id="steps"></div>
+      <dl class="metrics" id="metrics"></dl>
+      <div class="controls">
+        <div class="segmented" role="radiogroup" aria-label="Candidate">
+          <button data-candidate="press" aria-pressed="true">Press · Word fonts</button>
+          <button data-candidate="press-local" aria-pressed="false">Press · local preview</button>
+        </div>
+        <div class="segmented" role="radiogroup" aria-label="View">
+          <button data-mode="side" aria-pressed="true">Side by side</button>
+          <button data-mode="blink" aria-pressed="false">Blink</button>
+          <button data-mode="onion" aria-pressed="false">Overlay</button>
+        </div>
+        <label class="toggle"><input type="checkbox" id="boxes" checked> Diff boxes</label>
+      </div>
+    </section>
+    <div class="empty" id="empty">
+      <p><strong>Upload a Word document</strong> to see how Press lays it out next to Word. <label for="file">Choose a .docx</label></p>
+      <p>Bench renders it with Word on the reference host and with Press, then marks every region where the pages differ.</p>
+    </div>
+    <div class="pages" id="pages"></div>
+  </main>
+
+  <aside class="side right" aria-label="Details">
+    <section id="selection">
+      <h2>Selected region</h2>
+      <p class="hint" id="selection-body">Click a box on a page to see what differs there.</p>
+    </section>
+    <section>
+      <h2>Warnings</h2>
+      <div id="warnings"><p class="hint">None yet.</p></div>
+    </section>
+    <section>
+      <h2>Where these pages come from</h2>
+      <div id="provenance"><p class="hint">Run a comparison first.</p></div>
+    </section>
+  </aside>
+</div>
+<script type="module" src="/static/app.js"></script>
+</body>
+</html>
